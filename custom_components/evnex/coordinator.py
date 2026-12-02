@@ -105,12 +105,7 @@ class EvnexCoordinator(DataUpdateCoordinator[EvnexCoordinatorData]):
                         _LOGGER.debug(
                             f"Getting evnex charge point override for '{charge_point.name}'"
                         )
-                        # Don't block the data update if the override can't be read: a
-                        # read timeout, or a 429 from its separately rate-limited
-                        # endpoint (#115). Keep the last known override instead of
-                        # dropping it: a missing override reads as charge-now "off",
-                        # which prompts automations to re-send charge-now, and every
-                        # re-send triggers another refresh against the same limit.
+                        # Don't block data update if the override can't be read
                         try:
                             charge_point_override: EvnexChargePointOverrideConfig = (
                                 await self.client.get_charge_point_override(
