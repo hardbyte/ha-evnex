@@ -190,6 +190,26 @@ class EvnexChargerSessionEnergy(EvnexChargerEntity, SensorEntity):
         return 0.0
 
 
+def _session_cost(attrs) -> tuple[float | None, str | None]:
+    """Return a session's cost and currency as shown in the Evnex app.
+
+    The legacy totalCost prices only the grid energy at a single flat rate,
+    so it is far off for solar or time-of-use charging. Newer evnex releases
+    parse cost, which covers every tariff (solar at the export rate); fall
+    back to totalCost for older sessions and older evnex releases.
+    """
+    cost = getattr(attrs, "cost", None)
+    if cost is not None and cost.total is not None:
+        config = getattr(attrs, "chargingConfiguration", None)
+        currency = config.currency if config is not None else None
+        if currency is None and attrs.totalCost is not None:
+            currency = attrs.totalCost.currency
+        return cost.total, currency
+    if attrs.totalCost is not None and attrs.totalCost.amount is not None:
+        return attrs.totalCost.amount, attrs.totalCost.currency
+    return None, None
+
+
 class EvnexChargerSessionCost(EvnexChargerEntity, SensorEntity):
     entity_description = SensorEntityDescription(
         key="session_cost",
@@ -219,11 +239,9 @@ class EvnexChargerSessionCost(EvnexChargerEntity, SensorEntity):
             if (
                 latest_session.attributes and latest_session.attributes.endDate is None
             ):  # Active session
-                if (
-                    latest_session.attributes.totalCost
-                    and latest_session.attributes.totalCost.amount is not None
-                ):
-                    return latest_session.attributes.totalCost.amount
+                amount, _currency = _session_cost(latest_session.attributes)
+                if amount is not None:
+                    return amount
         return 0.0
 
 
@@ -361,9 +379,7 @@ class EvnexChargerSessionHistorySensor(EvnexChargerEntity, SensorEntity):
                 now = datetime.datetime.now(datetime.timezone.utc)
                 session_entry["duration_seconds"] = (now - start).total_seconds()
 
-            if attrs.totalCost:
-                session_entry["cost"] = attrs.totalCost.amount
-                session_entry["currency"] = attrs.totalCost.currency
+            session_entry["cost"], session_entry["currency"] = _session_cost(attrs)
 
             # You can add more fields if needed, e.g., attrs.reason for session end
 
