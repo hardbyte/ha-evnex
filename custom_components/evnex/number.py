@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from datetime import datetime, time, timedelta
+from typing import Any
 
 
 from homeassistant.components.number import (
@@ -14,8 +16,10 @@ from homeassistant.components.number import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import async_track_point_in_time
+from homeassistant.util import dt as dt_util
 
-from .const import DATA_UPDATED
+from .const import DATA_UPDATED, SIGNAL_LOAD_PROFILE_UPDATED
 from .coordinator import EvnexConfigEntry
 from .entity import EvnexChargePointConnectorEntity
 from evnex.api import Evnex
@@ -26,6 +30,30 @@ from evnex.schema.v3.charge_points import (
 
 
 _LOGGER = logging.getLogger(__name__)
+
+ATTR_LOAD_PROFILE = "load_profile"
+ATTR_LOAD_PROFILE_TIMEZONE = "load_profile_timezone"
+ATTR_NEXT_CHANGE = "next_change"
+
+
+def active_period(
+    periods: list[tuple[int, int]], now: datetime
+) -> tuple[int, datetime]:
+    """The limit in force at `now` and when it next changes.
+
+    `periods` are (start, limit) pairs, start in seconds after midnight in
+    `now`'s timezone, sorted, the first starting at 0. The profile repeats daily.
+    """
+    secs = now.hour * 3600 + now.minute * 60 + now.second
+    limit = periods[0][1]
+    for start, lim in periods:
+        if start <= secs:
+            limit = lim
+    later = [start for start, _ in periods if start > secs]
+    day = now.date() if later else now.date() + timedelta(days=1)
+    start = later[0] if later else periods[0][0]
+    change = datetime.combine(day, time(), tzinfo=now.tzinfo) + timedelta(seconds=start)
+    return limit, change
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -120,6 +148,11 @@ class EvnexNumber(EvnexChargePointConnectorEntity, RestoreNumber, NumberEntity):
         self.entity_description = description
         self._attr_native_value = self.entity_description.initial_value
         self._attr_should_poll = False
+        # A multi-period load profile written by the evnex.set_load_profile action
+        self._profile: list[tuple[int, int]] | None = None
+        self._profile_tz: str | None = None
+        self._next_change: datetime | None = None
+        self._unsub_step = None
 
         super().__init__(
             coordinator=coordinator,
@@ -137,6 +170,77 @@ class EvnexNumber(EvnexChargePointConnectorEntity, RestoreNumber, NumberEntity):
         async_dispatcher_connect(
             self.hass, DATA_UPDATED, self._schedule_immediate_update
         )
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass,
+                SIGNAL_LOAD_PROFILE_UPDATED.format(self.charger_id),
+                self._on_load_profile,
+            )
+        )
+        self.async_on_remove(self._cancel_step)
+        # The charger keeps its profile across a Home Assistant restart; so do we.
+        last = await self.async_get_last_state()
+        if last and (saved := last.attributes.get(ATTR_LOAD_PROFILE)):
+            try:
+                self._profile = [(int(p["start"]), int(p["limit"])) for p in saved]
+                self._profile_tz = last.attributes.get(ATTR_LOAD_PROFILE_TIMEZONE)
+            except (KeyError, TypeError, ValueError):
+                self._profile = None
+            else:
+                self._apply_profile(write=False)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """The timed load profile in force, if one was set."""
+        if not self._profile:
+            return None
+        return {
+            ATTR_LOAD_PROFILE: [{"start": s, "limit": lim} for s, lim in self._profile],
+            ATTR_LOAD_PROFILE_TIMEZONE: self._profile_tz,
+            ATTR_NEXT_CHANGE: self._next_change.isoformat()
+            if self._next_change
+            else None,
+        }
+
+    @callback
+    def _cancel_step(self) -> None:
+        if self._unsub_step:
+            self._unsub_step()
+            self._unsub_step = None
+
+    @callback
+    def _on_load_profile(self, schedule: EvnexChargePointLoadSchedule) -> None:
+        """A load profile was written to this charger by the set_load_profile action."""
+        periods = sorted((p.start, p.limit) for p in schedule.chargingProfilePeriods)
+        self._profile_tz = schedule.timezone
+        if len(periods) == 1:
+            # a flat profile is just a limit: show it as one
+            self._profile = None
+            self._cancel_step()
+            self._next_change = None
+            self._attr_native_value = float(periods[0][1])
+            self.async_write_ha_state()
+            return
+        self._profile = periods
+        self._apply_profile()
+
+    @callback
+    def _apply_profile(self, _now: datetime | None = None, write: bool = True) -> None:
+        """Show the limit in force now and wake up when it changes."""
+        self._cancel_step()
+        if not self._profile:
+            return
+        tz = (
+            dt_util.get_time_zone(self._profile_tz) if self._profile_tz else None
+        ) or dt_util.get_default_time_zone()
+        limit, change = active_period(self._profile, dt_util.now(tz))
+        self._attr_native_value = float(limit)
+        self._next_change = change
+        self._unsub_step = async_track_point_in_time(
+            self.hass, self._apply_profile, change
+        )
+        if write:
+            self.async_write_ha_state()
 
     @callback
     def _schedule_immediate_update(self) -> None:
@@ -166,6 +270,10 @@ class EvnexNumber(EvnexChargePointConnectorEntity, RestoreNumber, NumberEntity):
         )
 
         if isinstance(resp, EvnexChargePointLoadSchedule):
+            # a flat limit replaces any timed profile on the charger
+            self._profile = None
+            self._next_change = None
+            self._cancel_step()
             self._attr_native_value = num_value
             self.async_write_ha_state()
         else:

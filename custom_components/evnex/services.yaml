@@ -1,0 +1,21 @@
+set_load_profile:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: evnex
+    periods:
+      required: true
+      example: '[{"start": 0, "limit": 0}, {"start": "14:10", "limit": 25}, {"start": "15:40", "limit": 0}]'
+      selector:
+        object:
+    duration:
+      required: false
+      default: 86400
+      selector:
+        number:
+          min: 60
+          max: 86400
+          unit_of_measurement: s
+          mode: box
