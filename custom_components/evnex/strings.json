@@ -168,7 +168,7 @@
   "services": {
     "set_load_profile": {
       "name": "Set load profile",
-      "description": "Sets the charger's maximum current by time of day. The charger keeps the profile and follows it on its own clock, so a timed stop still happens if it loses its connection. The profile repeats daily.",
+      "description": "Sets the charger's maximum current by time of day, repeating daily. The charger keeps the profile and follows it on its own clock, so a timed stop still happens if it loses its connection.",
       "fields": {
         "device_id": {
           "name": "Charger",
@@ -177,10 +177,6 @@
         "periods": {
           "name": "Periods",
           "description": "A list of {start, limit}. start is seconds after midnight or a time like \"15:40\", in the charger's time zone; limit is in amps (0 pauses charging). The first period must start at 0, and starts must increase."
-        },
-        "duration": {
-          "name": "Duration",
-          "description": "How long the profile covers, in seconds. Leave at 86400 for a daily profile."
         }
       }
     }

@@ -1,6 +1,6 @@
 """Tests for the evnex.set_load_profile action and the timed max-current number."""
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 from zoneinfo import ZoneInfo
 
@@ -82,6 +82,44 @@ def test_active_period_on_spring_forward() -> None:
     now = datetime(2026, 9, 27, 1, 30, tzinfo=nz)  # 02:00-03:00 does not exist today
     limit, change = active_period([(0, 0), (9000, 6)], now)  # 02:30
     assert change > now
+
+
+def test_active_period_picks_the_earliest_boundary_on_spring_forward() -> None:
+    """27 Sep 2026: 02:00-03:00 does not exist in Auckland. A skipped 02:30
+    boundary must not hide the 03:00 one behind it."""
+    nz = ZoneInfo("Pacific/Auckland")
+    now = datetime(2026, 9, 27, 1, 30, tzinfo=nz)
+    _, change = active_period([(0, 0), (9000, 25), (10800, 0)], now)
+    assert change > now
+    assert change.astimezone(timezone.utc) <= datetime(
+        2026, 9, 27, 3, 0, tzinfo=nz
+    ).astimezone(timezone.utc)
+
+
+def test_active_period_sees_the_repeat_of_an_earlier_boundary_on_fall_back() -> None:
+    """4 Apr 2027, first pass of 02:45: the 02:30 boundary comes round again
+    in 45 minutes, not tomorrow."""
+    nz = ZoneInfo("Pacific/Auckland")
+    now = datetime(2027, 4, 4, 2, 45, fold=0, tzinfo=nz)
+    _, change = active_period([(0, 0), (9000, 25), (9900, 0)], now)
+    assert (
+        change.astimezone(timezone.utc) - now.astimezone(timezone.utc)
+    ) <= timedelta(minutes=45)
+
+
+def test_active_period_walks_a_whole_year_without_stalling() -> None:
+    """From any minute, following the returned changes always moves forward."""
+    nz = ZoneInfo("Pacific/Auckland")
+    periods = [(0, 0), (9000, 25), (9900, 0), (10800, 6), (82800, 0)]
+    t = datetime(2026, 9, 26, tzinfo=nz)
+    end = datetime(2027, 4, 6, tzinfo=nz)
+    while t < end:
+        _, change = active_period(periods, t)
+        assert change.astimezone(timezone.utc) > t.astimezone(timezone.utc)
+        assert change.astimezone(timezone.utc) - t.astimezone(
+            timezone.utc
+        ) <= timedelta(hours=25)
+        t = change
 
 
 @pytest.fixture
@@ -175,20 +213,6 @@ async def test_set_load_profile_rejects_bad_periods(
     device, client = charger
     with pytest.raises(vol.Invalid):
         await call(hass, device, periods)
-    client.set_charger_load_profile.assert_not_awaited()
-
-
-async def test_set_load_profile_rejects_a_start_beyond_the_duration(
-    hass: HomeAssistant, charger
-) -> None:
-    device, client = charger
-    with pytest.raises(vol.Invalid):
-        await call(
-            hass,
-            device,
-            [{"start": 0, "limit": 0}, {"start": 7200, "limit": 6}],
-            duration=3600,
-        )
     client.set_charger_load_profile.assert_not_awaited()
 
 

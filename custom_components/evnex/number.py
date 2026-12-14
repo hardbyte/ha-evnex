@@ -56,16 +56,27 @@ def active_period(
         if start <= secs:
             limit = lim
     utc_now = now.astimezone(timezone.utc)
-    for days in range(3):
-        midnight = datetime.combine(now.date() + timedelta(days=days), time())
-        for start, _ in periods:
-            if days == 0 and start <= secs:
-                continue
-            wall = (midnight + timedelta(seconds=start)).replace(tzinfo=now.tzinfo)
-            for candidate in (wall, wall.replace(fold=1)):
-                if candidate.astimezone(timezone.utc) > utc_now:
-                    return limit, candidate
+    # Every boundary in the next two days, both readings of an ambiguous or
+    # skipped wall time (a fall-back repeats an hour, a spring-forward skips
+    # one), and the earliest that is still ahead of us in real time. A skipped
+    # time can yield a wake-up that changes nothing; it never yields a past one.
+    candidates = [
+        candidate
+        for days in range(3)
+        for start, _ in periods
+        for candidate in _both_folds(now, days, start)
+        if candidate.astimezone(timezone.utc) > utc_now
+    ]
+    if candidates:
+        return limit, min(candidates, key=lambda c: c.astimezone(timezone.utc))
     raise ValueError("no future period boundary")  # unreachable: periods[0] is 0
+
+
+def _both_folds(now: datetime, days: int, start: int) -> tuple[datetime, datetime]:
+    """Wall time `start` seconds after midnight, `days` after `now`'s date."""
+    midnight = datetime.combine(now.date() + timedelta(days=days), time())
+    wall = (midnight + timedelta(seconds=start)).replace(tzinfo=now.tzinfo)
+    return wall, wall.replace(fold=1)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -224,9 +235,9 @@ class EvnexNumber(EvnexChargePointConnectorEntity, RestoreNumber, NumberEntity):
     def _on_load_profile(self, schedule: EvnexChargePointLoadSchedule) -> None:
         """A load profile was written to this charger by the set_load_profile action."""
         periods = sorted((p.start, p.limit) for p in schedule.chargingProfilePeriods)
-        self._profile_tz = schedule.timezone
         if not periods:
-            return
+            return  # nothing to show: leave the current state alone
+        self._profile_tz = schedule.timezone
         if len(periods) == 1:
             # a flat profile is just a limit: show it as one
             self._profile = None
