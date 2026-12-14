@@ -67,6 +67,13 @@ def _check_periods(periods: list[dict[str, int]]) -> list[dict[str, int]]:
     return periods
 
 
+def _check_duration(data: dict[str, Any]) -> dict[str, Any]:
+    """Every period must start inside the profile's duration."""
+    if data[ATTR_PERIODS][-1][ATTR_START] >= data[ATTR_DURATION]:
+        raise vol.Invalid("a period starts after the end of the profile's duration")
+    return data
+
+
 PERIOD_SCHEMA = vol.Schema(
     {
         vol.Required(ATTR_START): _start_seconds,
@@ -74,16 +81,19 @@ PERIOD_SCHEMA = vol.Schema(
     }
 )
 
-SET_LOAD_PROFILE_SCHEMA = vol.Schema(
-    {
-        vol.Required(ATTR_DEVICE_ID): cv.string,
-        vol.Required(ATTR_PERIODS): vol.All(
-            cv.ensure_list, vol.Length(min=1), [PERIOD_SCHEMA], _check_periods
-        ),
-        vol.Optional(ATTR_DURATION, default=SECONDS_PER_DAY): vol.All(
-            vol.Coerce(int), vol.Range(min=60, max=SECONDS_PER_DAY)
-        ),
-    }
+SET_LOAD_PROFILE_SCHEMA = vol.All(
+    vol.Schema(
+        {
+            vol.Required(ATTR_DEVICE_ID): cv.string,
+            vol.Required(ATTR_PERIODS): vol.All(
+                cv.ensure_list, vol.Length(min=1), [PERIOD_SCHEMA], _check_periods
+            ),
+            vol.Optional(ATTR_DURATION, default=SECONDS_PER_DAY): vol.All(
+                vol.Coerce(int), vol.Range(min=60, max=SECONDS_PER_DAY)
+            ),
+        }
+    ),
+    _check_duration,
 )
 
 

@@ -65,6 +65,25 @@ def test_active_period(clock, limit, change) -> None:
     assert got_change == datetime.fromisoformat(change).replace(tzinfo=TZ)
 
 
+def test_active_period_never_returns_a_past_change_on_fall_back() -> None:
+    """Auckland repeats 02:00-03:00 on 4 Apr 2027. In the second 02:30 a 02:45
+    boundary read as the first 02:45 is already behind us; the next wake-up
+    must still be in the future, or Home Assistant would fire it in a loop."""
+    nz = ZoneInfo("Pacific/Auckland")
+    now = datetime(2027, 4, 4, 2, 30, fold=1, tzinfo=nz)  # 02:30 NZST, second pass
+    limit, change = active_period([(0, 0), (9900, 6)], now)
+    assert limit == 0
+    assert change > now
+    assert change.utcoffset() == now.utcoffset()  # the 02:45 still to come
+
+
+def test_active_period_on_spring_forward() -> None:
+    nz = ZoneInfo("Pacific/Auckland")
+    now = datetime(2026, 9, 27, 1, 30, tzinfo=nz)  # 02:00-03:00 does not exist today
+    limit, change = active_period([(0, 0), (9000, 6)], now)  # 02:30
+    assert change > now
+
+
 @pytest.fixture
 async def charger(hass: HomeAssistant):
     """A loaded evnex entry with one charge point device and the action registered."""
@@ -156,6 +175,20 @@ async def test_set_load_profile_rejects_bad_periods(
     device, client = charger
     with pytest.raises(vol.Invalid):
         await call(hass, device, periods)
+    client.set_charger_load_profile.assert_not_awaited()
+
+
+async def test_set_load_profile_rejects_a_start_beyond_the_duration(
+    hass: HomeAssistant, charger
+) -> None:
+    device, client = charger
+    with pytest.raises(vol.Invalid):
+        await call(
+            hass,
+            device,
+            [{"start": 0, "limit": 0}, {"start": 7200, "limit": 6}],
+            duration=3600,
+        )
     client.set_charger_load_profile.assert_not_awaited()
 
 

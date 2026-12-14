@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta
+from datetime import datetime, time, timedelta, timezone
 from typing import Any
 
 
@@ -14,7 +14,10 @@ from homeassistant.components.number import (
     RestoreNumber,
 )
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.dispatcher import (
+    async_dispatcher_connect,
+    async_dispatcher_send,
+)
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_point_in_time
 from homeassistant.util import dt as dt_util
@@ -43,17 +46,26 @@ def active_period(
 
     `periods` are (start, limit) pairs, start in seconds after midnight in
     `now`'s timezone, sorted, the first starting at 0. The profile repeats daily.
+    The change returned is always later than `now` in real time: in the hour a
+    daylight-saving fall-back repeats, a wall-clock boundary can lie behind us
+    (and scheduling a wake-up in the past would fire at once, again and again).
     """
     secs = now.hour * 3600 + now.minute * 60 + now.second
     limit = periods[0][1]
     for start, lim in periods:
         if start <= secs:
             limit = lim
-    later = [start for start, _ in periods if start > secs]
-    day = now.date() if later else now.date() + timedelta(days=1)
-    start = later[0] if later else periods[0][0]
-    change = datetime.combine(day, time(), tzinfo=now.tzinfo) + timedelta(seconds=start)
-    return limit, change
+    utc_now = now.astimezone(timezone.utc)
+    for days in range(3):
+        midnight = datetime.combine(now.date() + timedelta(days=days), time())
+        for start, _ in periods:
+            if days == 0 and start <= secs:
+                continue
+            wall = (midnight + timedelta(seconds=start)).replace(tzinfo=now.tzinfo)
+            for candidate in (wall, wall.replace(fold=1)):
+                if candidate.astimezone(timezone.utc) > utc_now:
+                    return limit, candidate
+    raise ValueError("no future period boundary")  # unreachable: periods[0] is 0
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -213,6 +225,8 @@ class EvnexNumber(EvnexChargePointConnectorEntity, RestoreNumber, NumberEntity):
         """A load profile was written to this charger by the set_load_profile action."""
         periods = sorted((p.start, p.limit) for p in schedule.chargingProfilePeriods)
         self._profile_tz = schedule.timezone
+        if not periods:
+            return
         if len(periods) == 1:
             # a flat profile is just a limit: show it as one
             self._profile = None
@@ -276,6 +290,10 @@ class EvnexNumber(EvnexChargePointConnectorEntity, RestoreNumber, NumberEntity):
             self._cancel_step()
             self._attr_native_value = num_value
             self.async_write_ha_state()
+            # the profile is the charger's, not this connector's: tell the others
+            async_dispatcher_send(
+                self.hass, SIGNAL_LOAD_PROFILE_UPDATED.format(self.charger_id), resp
+            )
         else:
             _LOGGER.warning(f"Failed request: {resp}")
 
