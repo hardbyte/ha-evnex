@@ -24,6 +24,36 @@ Each charger device exposes:
 - Metered Power/Voltage and Frequency for each metered connection
 - Current session information
 
+## Actions
+
+### `evnex.set_load_profile`
+
+Sets a daily current profile on the charger: a list of periods, each with a start time and a current limit in amps. The
+charger keeps to the profile by itself, so a planned stop still happens if it loses its connection to the cloud.
+
+```yaml
+action: evnex.set_load_profile
+data:
+  device_id: <your charger's device id>
+  periods:
+    - start: 0         # midnight: 0 A
+      limit: 0
+    - start: "14:10"   # 14:10: up to 25 A
+      limit: 25
+    - start: "15:40"   # 15:40: back to 0 A
+      limit: 0
+```
+
+- `start` is seconds after midnight, or `"HH:MM"` / `"HH:MM:SS"`. The first period must start at 0, and starts must
+  increase.
+- `limit` must be between 0 and the charger's maximum current.
+- The profile repeats daily. Setting the maximum current number directly replaces it with a flat limit.
+- The times are in the time zone the Evnex cloud uses for load management, which can differ from the charger's own
+  time zone. The action returns the profile the charger accepted, including that time zone, when called with
+  `response_variable`.
+- The maximum current number follows the profile, and shows it in its `load_profile`, `load_profile_timezone` and
+  `next_change` attributes.
+
 ## Screenshot
 
 ![EV Charger dashboard in Home Assistant](.github/sensors.png)
