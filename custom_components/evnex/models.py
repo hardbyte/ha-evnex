@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 from evnex.schema.charge_points import (
     EvnexChargePoint,
+    EvnexChargePointEnergyMeterReading,
     EvnexChargePointOverrideConfig,
 )
 from evnex.schema.org import EvnexOrgBrief, EvnexOrgInsightEntry
@@ -41,6 +42,10 @@ class EvnexCoordinatorData(BaseModel):
     )
     # by cp_id
     charge_point_sessions: dict[str, list[EvnexChargePointSession]] = Field(
+        default_factory=dict
+    )
+    # by cp_id; only present when a live reading succeeded on this update
+    energy_meter_reading: dict[str, EvnexChargePointEnergyMeterReading] = Field(
         default_factory=dict
     )
     # by (cp_id, connectorId)
