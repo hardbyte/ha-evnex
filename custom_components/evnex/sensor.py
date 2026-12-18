@@ -34,6 +34,9 @@ from .entity import (
 
 _LOGGER = logging.getLogger(__name__)
 
+# Oldest stored meter reading to report as the current grid power
+MAX_STORED_METER_AGE = datetime.timedelta(minutes=10)
+
 MAX_SESSIONS_IN_ATTRIBUTES = 10  # Configurable: Number of recent sessions to store
 
 
@@ -595,17 +598,28 @@ class EvnexChargePortConnectorSupplyPowerSensor(
         )
 
     @property
-    def native_value(self):
-        self.connector_brief = self.coordinator.data.connector_brief.get(
-            (self.charger_id, self.connector_id)
-        )
+    def native_value(self) -> float | None:
+        """Return the live grid draw, or a recent stored reading, in kW."""
+        data = self.coordinator.data
+        if live := data.energy_meter_reading.get(self.charger_id):
+            return live.supplyActivePower / 1000
+
+        connector = data.connector_brief.get((self.charger_id, self.connector_id))
         if (
-            not self.connector_brief
-            or not self.connector_brief.meter
-            or self.connector_brief.meter.supplyActivePower is None
+            not connector
+            or not connector.meter
+            or connector.meter.supplyActivePower is None
         ):
             return None
-        return self.connector_brief.meter.supplyActivePower / 1000
+        # The stored reading stops updating when the vehicle is unplugged;
+        # report unknown rather than presenting an old value as current.
+        updated = connector.meter.updatedDate
+        if updated.tzinfo is None:
+            updated = updated.replace(tzinfo=datetime.timezone.utc)
+        age = datetime.datetime.now(datetime.timezone.utc) - updated
+        if age > MAX_STORED_METER_AGE:
+            return None
+        return connector.meter.supplyActivePower / 1000
 
 
 class EvnexChargePortConnectorFrequencySensor(

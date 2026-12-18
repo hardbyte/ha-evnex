@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from datetime import timedelta
@@ -25,6 +26,7 @@ from .const import DOMAIN
 from .models import EvnexCoordinatorData
 
 SCAN_INTERVAL = timedelta(minutes=5)
+LIVE_METER_TIMEOUT = 20  # seconds, including the library's own retries
 
 _LOGGER: logging.Logger = logging.getLogger(__package__)
 
@@ -119,6 +121,16 @@ class EvnexCoordinator(DataUpdateCoordinator[EvnexCoordinatorData]):
                             _LOGGER.warning(
                                 "Read timeout prevented getting charge point override"
                             )
+
+                        # The meter embedded in the charge point detail is only
+                        # refreshed while a vehicle is plugged in (issue #105),
+                        # so ask chargers with a power sensor for a live reading.
+                        if any(
+                            connector.meter is not None
+                            and connector.meter.supplyActivePower is not None
+                            for connector in charge_point_detail.connectors
+                        ):
+                            await self._async_update_live_meter(data, charge_point.id)
                     else:
                         _LOGGER.debug(
                             "Not getting charge point override as charge point is not ONLINE"
@@ -136,6 +148,26 @@ class EvnexCoordinator(DataUpdateCoordinator[EvnexCoordinatorData]):
                 f"Unhandled exception while updating evnex info {err=} {type(err)}"
             )
             raise UpdateFailed from err
+
+    async def _async_update_live_meter(
+        self, data: EvnexCoordinatorData, charge_point_id: str
+    ) -> None:
+        """Request a live meter reading without failing the whole update."""
+        try:
+            async with asyncio.timeout(LIVE_METER_TIMEOUT):
+                response = await self.client.get_charge_point_energy_meter_reading(
+                    charge_point_id=charge_point_id
+                )
+        except EvnexAuthError:
+            raise
+        except Exception as err:  # pylint: disable=broad-except
+            _LOGGER.warning(
+                "Could not get a live meter reading for charge point %s: %r",
+                charge_point_id,
+                err,
+            )
+            return
+        data.energy_meter_reading[charge_point_id] = response.data
 
 
 @dataclass

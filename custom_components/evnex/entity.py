@@ -9,6 +9,7 @@ from evnex.schema.v3.charge_points import (
 from evnex.schema.org import EvnexOrgBrief
 
 from evnex.models import parse_model
+from homeassistant.core import callback
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -110,6 +111,17 @@ class EvnexChargerEntity(CoordinatorEntity[EvnexCoordinator]):
         self._attr_unique_id = f"{self.charger_id}_{key}"
         self._attr_translation_key = key
 
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Refresh the cached charger data before writing the new state."""
+        data = self.coordinator.data
+        if self.charger_id in data.charge_point_brief:
+            self.charge_point_brief = data.charge_point_brief[self.charger_id]
+        if self.charger_id in data.charge_point_details:
+            self.charge_point_detail = data.charge_point_details[self.charger_id]
+        self.charge_point_sessions = data.charge_point_sessions.get(self.charger_id, [])
+        super()._handle_coordinator_update()
+
     @property
     def device_info(self) -> DeviceInfo:
         """Return the device_info of the org."""
@@ -180,3 +192,11 @@ class EvnexChargePointConnectorEntity(EvnexChargerEntity):
                 f"in self.connector_brief_by_id. Available IDs: {list(self.connector_brief_by_id.keys())}. "
                 f"Entity may be unavailable."
             )
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Refresh the cached connector data before writing the new state."""
+        self.connector_brief = self.coordinator.data.connector_brief.get(
+            (self.charger_id, self.connector_id)
+        )
+        super()._handle_coordinator_update()
