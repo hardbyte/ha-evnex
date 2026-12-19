@@ -135,13 +135,16 @@ async def charger(hass: HomeAssistant):
     client = MagicMock()
     client.set_charger_load_profile = AsyncMock(
         side_effect=lambda cp, charging_profile_periods, **kw: schedule(
-            [(p["start"], p["limit"]) for p in charging_profile_periods]
+            [(p["start"], p["limit"]) for p in charging_profile_periods],
+            tz="Pacific/Auckland",  # what a Melbourne charger's reply said, 18 Dec 2026
         )
     )
     coordinator = MagicMock()
     coordinator.async_request_refresh = AsyncMock()
     coordinator.data.charge_point_brief = {CP: MagicMock()}
-    coordinator.data.charge_point_details = {CP: MagicMock(maxCurrent=32.0)}
+    coordinator.data.charge_point_details = {
+        CP: MagicMock(maxCurrent=32.0, timeZone="Australia/Melbourne")
+    }
     entry.runtime_data = MagicMock(client=client, coordinator=coordinator)
     device = dr.async_get(hass).async_get_or_create(
         config_entry_id=entry.entry_id, identifiers={(DOMAIN, CP)}
@@ -164,7 +167,7 @@ async def test_set_load_profile_sends_periods(hass: HomeAssistant, charger) -> N
     device, client = charger
     got = []
     unsub = async_dispatcher_connect(
-        hass, SIGNAL_LOAD_PROFILE_UPDATED.format(CP), got.append
+        hass, SIGNAL_LOAD_PROFILE_UPDATED.format(CP), lambda *a: got.append(a)
     )
     resp = await call(
         hass,
@@ -188,8 +191,21 @@ async def test_set_load_profile_sends_periods(hass: HomeAssistant, charger) -> N
     ]
     assert kwargs["duration"] == 86400 and kwargs["units"] == "A"
     assert resp["periods"][1] == {"start": 51000, "limit": 25}
-    assert resp["timezone"] == "Australia/Sydney"
-    assert len(got) == 1
+    # the charger's own zone, not the reply's: the charger reads the times in it
+    assert resp["timezone"] == "Australia/Melbourne"
+    assert len(got) == 1 and got[0][1] == "Australia/Melbourne"
+
+
+async def test_set_load_profile_falls_back_to_the_reply_zone(
+    hass: HomeAssistant, charger
+) -> None:
+    device, client = charger
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    entry.runtime_data.coordinator.data.charge_point_details = {
+        CP: MagicMock(maxCurrent=32.0, timeZone=None)
+    }
+    resp = await call(hass, device, [{"start": 0, "limit": 6}])
+    assert resp["timezone"] == "Pacific/Auckland"
 
 
 @pytest.mark.parametrize(
@@ -283,6 +299,27 @@ async def test_number_follows_timed_profile(hass: HomeAssistant) -> None:
     ):
         num._apply_profile(after)
     assert num.native_value == 0.0
+
+
+async def test_number_uses_the_charger_zone_over_the_reply(
+    hass: HomeAssistant,
+) -> None:
+    num = make_number(hass)
+    sched = schedule(
+        [(0, 0), (14 * 3600 + 600, 25), (15 * 3600 + 2400, 0)], tz="Pacific/Auckland"
+    )
+    inside = datetime(2026, 12, 13, 15, 0, tzinfo=TZ)
+    with (
+        patch(
+            "custom_components.evnex.number.dt_util.now",
+            side_effect=lambda tz=None: inside.astimezone(tz),
+        ),
+        patch("custom_components.evnex.number.async_track_point_in_time") as track,
+    ):
+        num._on_load_profile(sched, "Australia/Sydney")
+    assert num.native_value == 25.0  # 15:00 Sydney is inside 14:10-15:40 Sydney
+    assert track.call_args.args[2] == datetime(2026, 12, 13, 15, 40, tzinfo=TZ)
+    assert num.extra_state_attributes["load_profile_timezone"] == "Australia/Sydney"
 
 
 async def test_number_flat_profile_clears_timed_one(hass: HomeAssistant) -> None:

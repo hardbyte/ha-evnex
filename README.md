@@ -48,9 +48,10 @@ data:
   increase.
 - `limit` must be between 0 and the charger's maximum current.
 - The profile repeats daily. Setting the maximum current number directly replaces it with a flat limit.
-- The times are in the time zone the Evnex cloud uses for load management, which can differ from the charger's own
-  time zone. The action returns the profile the charger accepted, including that time zone, when called with
-  `response_variable`.
+- The times are in the charger's own time zone, the `timeZone` Evnex reports for the charge point. The reply to the
+  write also carries a `timezone`, which can differ: for a charger in Melbourne it said Pacific/Auckland, but profiles
+  built in that zone did not take effect at the expected times. Called with `response_variable`, the action returns the
+  accepted periods and the charger's zone.
 - The maximum current number follows the profile, and shows it in its `load_profile`, `load_profile_timezone` and
   `next_change` attributes.
 

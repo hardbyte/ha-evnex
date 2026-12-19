@@ -104,6 +104,19 @@ def _resolve_charger(hass: HomeAssistant, device_id: str):
     )
 
 
+def _charger_zone(entry, charger_id: str) -> str | None:
+    """The charger's own time zone, used for profile times.
+
+    The reply to a profile write carries a `timezone` too, but for a charger that reports
+    Australia/Melbourne it said Pacific/Auckland, and profiles built in that zone held the
+    car at 0 A when they should have let it charge.
+    """
+    data = entry.runtime_data.coordinator.data
+    detail = data.charge_point_details.get(charger_id) if data else None
+    zone = getattr(detail, "timeZone", None)
+    return zone if isinstance(zone, str) and zone else None
+
+
 def _max_current(entry, charger_id: str) -> float | None:
     data = entry.runtime_data.coordinator.data
     detail = data.charge_point_details.get(charger_id) if data else None
@@ -136,11 +149,14 @@ async def _async_set_load_profile(call: ServiceCall) -> ServiceResponse:
     if not isinstance(resp, EvnexChargePointLoadSchedule):
         raise HomeAssistantError(f"Unexpected reply from Evnex: {resp!r}")
 
-    async_dispatcher_send(hass, SIGNAL_LOAD_PROFILE_UPDATED.format(charger_id), resp)
+    zone = _charger_zone(entry, charger_id) or resp.timezone
+    async_dispatcher_send(
+        hass, SIGNAL_LOAD_PROFILE_UPDATED.format(charger_id), resp, zone
+    )
     await entry.runtime_data.coordinator.async_request_refresh()
     if call.return_response:
         return {
-            "timezone": resp.timezone,
+            "timezone": zone,
             "duration": resp.duration,
             "units": resp.units,
             "periods": [

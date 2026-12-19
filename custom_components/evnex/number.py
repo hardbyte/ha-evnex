@@ -232,12 +232,17 @@ class EvnexNumber(EvnexChargePointConnectorEntity, RestoreNumber, NumberEntity):
             self._unsub_step = None
 
     @callback
-    def _on_load_profile(self, schedule: EvnexChargePointLoadSchedule) -> None:
-        """A load profile was written to this charger by the set_load_profile action."""
+    def _on_load_profile(
+        self, schedule: EvnexChargePointLoadSchedule, zone: str | None = None
+    ) -> None:
+        """A load profile was written to this charger by the set_load_profile action.
+
+        `zone` is the charger's own time zone, which its profile times are read in.
+        """
         periods = sorted((p.start, p.limit) for p in schedule.chargingProfilePeriods)
         if not periods:
             return  # nothing to show: leave the current state alone
-        self._profile_tz = schedule.timezone
+        self._profile_tz = zone or schedule.timezone
         if len(periods) == 1:
             # a flat profile is just a limit: show it as one
             self._profile = None
