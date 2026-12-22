@@ -87,5 +87,10 @@
         "default": "mdi:counter"
       }
     }
+  },
+  "services": {
+    "set_load_profile": {
+      "service": "mdi:timeline-clock-outline"
+    }
   }
 }

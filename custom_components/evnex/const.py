@@ -36,5 +36,7 @@ CONF_MFA_CODE = "mfa_code"
 
 # Signals
 DATA_UPDATED = "evnex_data_updated"
+# A load profile was written to a charge point; format with the charge point id
+SIGNAL_LOAD_PROFILE_UPDATED = "evnex_load_profile_updated_{}"
 
 CHARGER_SESSION_READY_STATES = ["SUSPENDED_EVSE", "CHARGING"]
