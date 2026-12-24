@@ -398,9 +398,6 @@ class EvnexChargePortConnectorStatusSensor(
 
     @property
     def native_value(self):
-        self.connector_brief = self.coordinator.data.connector_brief.get(
-            (self.charger_id, self.connector_id)
-        )
         if self.connector_brief:
             return str.lower(self.connector_brief.ocppStatus)
         return None
@@ -436,9 +433,6 @@ class EvnexChargePortConnectorVoltageSensor(
 
     @property
     def native_value(self):
-        self.connector_brief = self.coordinator.data.connector_brief.get(
-            (self.charger_id, self.connector_id)
-        )
         if self.connector_brief and self.connector_brief.meter:
             return getattr(
                 self.connector_brief.meter, f"voltage{str.capitalize(self.line)}N"
@@ -476,9 +470,6 @@ class EvnexChargePortConnectorCurrentSensor(
 
     @property
     def native_value(self):
-        self.connector_brief = self.coordinator.data.connector_brief.get(
-            (self.charger_id, self.connector_id)
-        )
         if not self.connector_brief or not self.connector_brief.meter:
             return None
         # Meter readings linger after a disconnect; only report current draw
@@ -518,9 +509,6 @@ class EvnexChargePortConnectorPowerSensor(
 
     @property
     def native_value(self):
-        self.connector_brief = self.coordinator.data.connector_brief.get(
-            (self.charger_id, self.connector_id)
-        )
         if (
             not self.connector_brief
             or not self.connector_brief.meter
@@ -604,9 +592,6 @@ class EvnexChargePortConnectorSupplyPowerSensor(
 
     @property
     def native_value(self):
-        self.connector_brief = self.coordinator.data.connector_brief.get(
-            (self.charger_id, self.connector_id)
-        )
         if (
             not self.connector_brief
             or not self.connector_brief.meter
@@ -644,9 +629,6 @@ class EvnexChargePortConnectorFrequencySensor(
 
     @property
     def native_value(self):
-        self.connector_brief = self.coordinator.data.connector_brief.get(
-            (self.charger_id, self.connector_id)
-        )
         if self.connector_brief and self.connector_brief.meter:
             return self.connector_brief.meter.frequency
         return None
@@ -680,9 +662,6 @@ class EvnexChargePortConnectorTemperatureSensor(
 
     @property
     def native_value(self):
-        self.connector_brief = self.coordinator.data.connector_brief.get(
-            (self.charger_id, self.connector_id)
-        )
         if (
             self.connector_brief
             and self.connector_brief.meter

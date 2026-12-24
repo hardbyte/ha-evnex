@@ -82,24 +82,12 @@ class EvnexChargerEntity(CoordinatorEntity[EvnexCoordinator]):
                 f"Charge point brief for ID {charger_id} (org {org_id}) not found."
             )
             raise ValueError(f"Charge point brief for ID {charger_id} not found.")
-        self.charge_point_brief: EvnexChargePoint = data.charge_point_brief[charger_id]
+        charge_point_brief = data.charge_point_brief[charger_id]
 
-        self.connector_brief_by_id = {}
-        charge_point_detail_v3_data = data.charge_point_details.get(charger_id)
-        if charge_point_detail_v3_data and charge_point_detail_v3_data.connectors:
-            for connector_v3_brief in charge_point_detail_v3_data.connectors:
-                self.connector_brief_by_id[connector_v3_brief.connectorId] = (
-                    connector_v3_brief
-                )
-
-        self.charge_point_detail: EvnexChargePointDetail = data.charge_point_details[
-            charger_id
-        ]
-
-        self.device_name = self.charge_point_brief.name
+        self.device_name = charge_point_brief.name
         self.charger_id = charger_id
         self.manufacturer = "evnex"
-        self.short_charger_model = self.charge_point_brief.details.model
+        self.short_charger_model = charge_point_brief.details.model
         self._attr_unique_id = f"{self.charger_id}_{key}"
         self._attr_translation_key = key
 
@@ -135,6 +123,14 @@ class EvnexChargerEntity(CoordinatorEntity[EvnexCoordinator]):
             suggested_area="Garage",
         )
 
+    # Coordinator data is replaced on every poll, so look it up on each access
+    # instead of keeping a reference to the first snapshot.
+
+    @property
+    def charge_point_brief(self) -> EvnexChargePoint | None:
+        """Return the latest summary of this charger."""
+        return self.coordinator.data.charge_point_brief.get(self.charger_id)
+
     @property
     def charge_point_sessions(self) -> list[EvnexChargePointSession]:
         """Return the latest charging sessions for this charger."""
@@ -143,10 +139,6 @@ class EvnexChargerEntity(CoordinatorEntity[EvnexCoordinator]):
     @property
     def charger_status(self) -> EvnexChargePointDetail | None:
         return self.coordinator.data.charge_point_details.get(self.charger_id)
-
-    @property
-    def technical_info(self) -> EvnexChargePoint | None:
-        return self.coordinator.data.charge_point_brief.get(self.charger_id)
 
 
 class EvnexChargePointConnectorEntity(EvnexChargerEntity):
@@ -168,13 +160,15 @@ class EvnexChargePointConnectorEntity(EvnexChargerEntity):
         self._attr_unique_id = f"{self.charger_id}_{connector_id}_{key}"
         self.connector_id = connector_id
 
-        self.connector_brief: EvnexChargePointConnector | None = (
-            self.connector_brief_by_id.get(self.connector_id)
-        )
-
         if not self.connector_brief:
             _LOGGER.warning(
-                f"Connector ID {self.connector_id} for charger {charger_id} (org {org_id}) not found "
-                f"in self.connector_brief_by_id. Available IDs: {list(self.connector_brief_by_id.keys())}. "
+                f"Connector ID {self.connector_id} for charger {charger_id} (org {org_id}) not found. "
                 f"Entity may be unavailable."
             )
+
+    @property
+    def connector_brief(self) -> EvnexChargePointConnector | None:
+        """Return the latest state of this connector."""
+        return self.coordinator.data.connector_brief.get(
+            (self.charger_id, self.connector_id)
+        )
