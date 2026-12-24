@@ -3,11 +3,7 @@
 import datetime
 from unittest.mock import MagicMock
 
-from evnex.schema.v3.charge_points import (
-    EvnexChargePointSession,
-    EvnexChargePointSessionAttributes,
-    EvnexElectricityCostTotal,
-)
+import pytest
 
 from custom_components.evnex.sensor import (
     EvnexChargePortConnectorEnergyMeterSensor,
@@ -16,34 +12,10 @@ from custom_components.evnex.sensor import (
     EvnexChargerSessionHistorySensor,
 )
 
+from .conftest import make_session
+
 START = datetime.datetime(2026, 12, 23, 11, 35, 55, tzinfo=datetime.timezone.utc)
 END = datetime.datetime(2026, 12, 23, 22, 53, 10, tzinfo=datetime.timezone.utc)
-
-
-def _make_session(
-    session_id: str,
-    *,
-    start: datetime.datetime | None,
-    end: datetime.datetime | None,
-    energy_wh: float | None = None,
-    cost: float | None = None,
-) -> EvnexChargePointSession:
-    return EvnexChargePointSession(
-        id=session_id,
-        type="sessions",
-        attributes=EvnexChargePointSessionAttributes(
-            startDate=start,
-            endDate=end,
-            totalPowerUsage=energy_wh,
-            totalCost=(
-                EvnexElectricityCostTotal(currency="NZD", amount=cost)
-                if cost is not None
-                else None
-            ),
-            sessionStatus="COMPLETED" if end else "ACTIVE",
-            connectorId="1",
-        ),
-    )
 
 
 def _make_session_sensor(cls, sessions):
@@ -56,14 +28,14 @@ def _make_session_sensor(cls, sessions):
 
 
 def test_session_energy_retains_completed_session_total() -> None:
-    session = _make_session("s1", start=START, end=END, energy_wh=64901.0)
+    session = make_session("s1", start=START, end=END, energy_wh=64901.0)
     sensor = _make_session_sensor(EvnexChargerSessionEnergy, [session])
 
     assert sensor.native_value == 64901.0
 
 
 def test_session_cost_retains_completed_session_total() -> None:
-    session = _make_session("s1", start=START, end=END, cost=12.34)
+    session = make_session("s1", start=START, end=END, cost=12.34)
     sensor = _make_session_sensor(EvnexChargerSessionCost, [session])
 
     assert sensor.native_value == 12.34
@@ -77,9 +49,48 @@ def test_session_energy_and_cost_are_zero_without_sessions() -> None:
     assert cost.native_value == 0.0
 
 
+@pytest.mark.parametrize("cls", [EvnexChargerSessionEnergy, EvnexChargerSessionCost])
+def test_session_totals_without_reading(cls) -> None:
+    """A session is only known to be at zero while it is still running."""
+    active = make_session("s1", start=START, end=None)
+    completed = make_session("s1", start=START, end=END)
+
+    assert _make_session_sensor(cls, [active]).native_value == 0.0
+    assert _make_session_sensor(cls, [completed]).native_value is None
+
+
+@pytest.mark.parametrize("cls", [EvnexChargerSessionEnergy, EvnexChargerSessionCost])
+def test_session_totals_unknown_without_start_date(cls) -> None:
+    session = make_session("s1", start=None, end=None, energy_wh=500.0, cost=1.0)
+    sensor = _make_session_sensor(cls, [session])
+
+    assert sensor.last_reset is None
+    assert sensor.native_value is None
+
+
+@pytest.mark.parametrize("cls", [EvnexChargerSessionEnergy, EvnexChargerSessionCost])
+def test_session_totals_unknown_when_charger_is_missing(cls) -> None:
+    sensor = _make_session_sensor(cls, [])
+    sensor.coordinator.data.charge_point_sessions = {}
+
+    assert sensor.last_reset is None
+    assert sensor.native_value is None
+
+
+@pytest.mark.parametrize("cls", [EvnexChargerSessionEnergy, EvnexChargerSessionCost])
+def test_session_totals_last_reset_is_latest_session_start(cls) -> None:
+    older = make_session("old", start=START, end=END, energy_wh=1.0, cost=1.0)
+    # A start time without an offset is UTC.
+    newer = make_session("new", start=END.replace(tzinfo=None), energy_wh=2.0, cost=2.0)
+
+    assert _make_session_sensor(cls, []).last_reset is None
+    assert _make_session_sensor(cls, [older]).last_reset == START
+    assert _make_session_sensor(cls, [newer, older]).last_reset == END
+
+
 def test_session_history_reads_live_coordinator_data() -> None:
-    older = _make_session("old", start=START, end=END, energy_wh=100.0)
-    newer = _make_session("new", start=START, end=END, energy_wh=200.0)
+    older = make_session("old", start=START, end=END, energy_wh=100.0)
+    newer = make_session("new", start=START, end=END, energy_wh=200.0)
     sensor = _make_session_sensor(EvnexChargerSessionHistorySensor, [older])
 
     assert sensor.native_value == 1
