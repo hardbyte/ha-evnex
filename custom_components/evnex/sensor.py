@@ -183,10 +183,10 @@ class EvnexChargerSessionEnergy(EvnexChargerEntity, SensorEntity):
         if sessions and len(sessions) > 0:
             latest_session: EvnexChargePointSession = sessions[0]
             if (
-                latest_session.attributes and latest_session.attributes.endDate is None
-            ):  # Active session
-                if latest_session.attributes.totalPowerUsage is not None:
-                    return latest_session.attributes.totalPowerUsage
+                latest_session.attributes
+                and latest_session.attributes.totalPowerUsage is not None
+            ):
+                return latest_session.attributes.totalPowerUsage
         return 0.0
 
 
@@ -217,13 +217,11 @@ class EvnexChargerSessionCost(EvnexChargerEntity, SensorEntity):
         if sessions and len(sessions) > 0:
             latest_session: EvnexChargePointSession = sessions[0]
             if (
-                latest_session.attributes and latest_session.attributes.endDate is None
-            ):  # Active session
-                if (
-                    latest_session.attributes.totalCost
-                    and latest_session.attributes.totalCost.amount is not None
-                ):
-                    return latest_session.attributes.totalCost.amount
+                latest_session.attributes
+                and latest_session.attributes.totalCost
+                and latest_session.attributes.totalCost.amount is not None
+            ):
+                return latest_session.attributes.totalCost.amount
         return 0.0
 
 

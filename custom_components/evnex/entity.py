@@ -5,6 +5,7 @@ from evnex.schema.charge_points import (
 from evnex.schema.v3.charge_points import (
     EvnexChargePointConnector,
     EvnexChargePointDetail,
+    EvnexChargePointSession,
 )
 from evnex.schema.org import EvnexOrgBrief
 
@@ -95,14 +96,6 @@ class EvnexChargerEntity(CoordinatorEntity[EvnexCoordinator]):
             charger_id
         ]
 
-        if charger_id not in data.charge_point_sessions:
-            _LOGGER.warning(
-                f"Charge point sessions for charger {charger_id} (org {org_id}) not found, defaulting to empty list."
-            )
-            self.charge_point_sessions = []
-        else:
-            self.charge_point_sessions = data.charge_point_sessions[charger_id]
-
         self.device_name = self.charge_point_brief.name
         self.charger_id = charger_id
         self.manufacturer = "evnex"
@@ -141,6 +134,11 @@ class EvnexChargerEntity(CoordinatorEntity[EvnexCoordinator]):
             serial_number=serial,
             suggested_area="Garage",
         )
+
+    @property
+    def charge_point_sessions(self) -> list[EvnexChargePointSession]:
+        """Return the latest charging sessions for this charger."""
+        return self.coordinator.data.charge_point_sessions.get(self.charger_id, [])
 
     @property
     def charger_status(self) -> EvnexChargePointDetail | None:
