@@ -20,9 +20,10 @@ from homeassistant.helpers.update_coordinator import (
     UpdateFailed,
 )
 from httpx import HTTPStatusError, ReadTimeout
+from pydantic import ValidationError
 
 from .const import DOMAIN
-from .models import EvnexCoordinatorData
+from .models import EvnexCoordinatorData, describe_validation_error
 
 SCAN_INTERVAL = timedelta(minutes=5)
 
@@ -131,6 +132,8 @@ class EvnexCoordinator(DataUpdateCoordinator[EvnexCoordinatorData]):
             return data
         except EvnexAuthError as err:
             raise ConfigEntryAuthFailed("Evnex session is no longer valid") from err
+        except ValidationError as err:
+            raise UpdateFailed(describe_validation_error(err)) from None
         except Exception as err:
             _LOGGER.exception(
                 f"Unhandled exception while updating evnex info {err=} {type(err)}"

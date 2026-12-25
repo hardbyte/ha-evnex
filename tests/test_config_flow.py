@@ -1,14 +1,17 @@
 """Tests for the evnex config flow, including MFA and reauthentication."""
 
+import pytest
 from evnex.errors import (
     ChallengeExpiredError,
     InvalidChallengeResponseError,
     InvalidCredentialsError,
     PasswordChangeRequiredError,
 )
+from evnex.schema.user import EvnexUserDetail
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from pydantic import ValidationError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.evnex.const import DOMAIN
@@ -283,3 +286,22 @@ async def test_reauth_wrong_account_aborts(hass: HomeAssistant, mock_evnex) -> N
 
     assert result["type"] == FlowResultType.ABORT
     assert result["reason"] == "wrong_account"
+
+
+async def test_unexpected_account_data_is_not_logged(
+    hass: HomeAssistant, mock_evnex, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Setup fails cleanly on a schema mismatch, without logging the account."""
+    with pytest.raises(ValidationError) as validation:
+        EvnexUserDetail.model_validate({"id": USER_ID, "email": ["me@example.com"]})
+    mock_evnex.get_user_detail.side_effect = validation.value
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_USER},
+        data=CREDS,
+    )
+
+    assert result["errors"] == {"base": "unknown"}
+    assert "email: Input should be a valid string" in caplog.text
+    assert "me@example.com" not in caplog.text

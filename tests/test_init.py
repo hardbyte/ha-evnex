@@ -5,8 +5,10 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from evnex.auth import TokenSet
 from evnex.errors import ReauthenticationRequiredError
+from evnex.schema.user import EvnexUserDetail
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from pydantic import ValidationError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.evnex import async_migrate_entry
@@ -103,6 +105,29 @@ async def test_coordinator_reauth_required_raises_config_entry_auth_failed(
 
     with pytest.raises(ConfigEntryAuthFailed):
         await coordinator._async_update_data()
+
+
+async def test_validation_error_does_not_log_the_api_response(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A schema mismatch names the fields, without quoting account data."""
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=USER_ID, data={})
+    entry.add_to_hass(hass)
+
+    with pytest.raises(ValidationError) as validation:
+        EvnexUserDetail.model_validate({"id": USER_ID, "email": ["me@example.com"]})
+    assert "me@example.com" in str(validation.value)
+
+    client = MagicMock()
+    client.get_user_detail = AsyncMock(side_effect=validation.value)
+    coordinator = EvnexCoordinator(hass, client, entry)
+
+    await coordinator.async_refresh()
+
+    assert not coordinator.last_update_success
+    assert "email: Input should be a valid string" in caplog.text
+    assert "me@example.com" not in caplog.text
+    assert USER_ID not in caplog.text
 
 
 async def test_runtime_data_wiring(hass: HomeAssistant) -> None:
