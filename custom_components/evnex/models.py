@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from evnex.schema.charge_points import (
     EvnexChargePoint,
@@ -49,3 +49,19 @@ class EvnexCoordinatorData(BaseModel):
     )
     # by cp_id -> org_id
     charge_point_to_org_map: dict[str, str] = Field(default_factory=dict)
+
+
+def describe_validation_error(err: ValidationError) -> str:
+    """Summarise a schema mismatch without quoting the API response.
+
+    str(err) and its traceback include the response, which holds account
+    details, and people paste these logs into public issues. The field paths
+    are what is needed to fix the mismatch.
+    """
+    problems = "; ".join(
+        f"{'.'.join(str(part) for part in problem['loc'])}: {problem['msg']}"
+        for problem in err.errors(
+            include_input=False, include_context=False, include_url=False
+        )
+    )
+    return f"Unexpected Evnex API response for {err.title}: {problems}"
