@@ -6,11 +6,13 @@ import logging
 from typing import Any
 
 import voluptuous as vol
+from pydantic import ValidationError
 
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntry, ConfigFlowResult
 from homeassistant.data_entry_flow import AbortFlow
 from homeassistant.const import CONF_USERNAME, CONF_PASSWORD
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.httpx_client import get_async_client
 
 from evnex.api import Evnex
@@ -23,6 +25,7 @@ from evnex.errors import (
 )
 
 from .const import CONF_MFA_CODE, DOMAIN
+from .models import describe_validation_error
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +74,10 @@ class EvnexConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: ignore
         assert self._auth is not None and self._auth.tokens is not None
 
         client = Evnex(auth=self._auth, httpx_client=get_async_client(self.hass))
-        user = await client.get_user_detail()
+        try:
+            user = await client.get_user_detail()
+        except ValidationError as err:
+            raise HomeAssistantError(describe_validation_error(err)) from None
 
         await self.async_set_unique_id(str(user.id))
 

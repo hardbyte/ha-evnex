@@ -32,6 +32,10 @@ explicit_package_bases = true
 namespace_packages = true
 mypy_path = "."
 
+[tool.ruff.lint]
+# CI runs the latest ruff, whose default rule set grew; name the rules explicitly
+# so that an upstream release cannot fail the build.
+select = ["E4", "E7", "E9", "F"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
