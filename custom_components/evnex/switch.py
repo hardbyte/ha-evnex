@@ -14,7 +14,6 @@ from .entity import (
 from .models import EvnexCoordinatorData
 from evnex.api import Evnex
 from evnex.schema.v3.charge_points import (
-    EvnexChargePointConnector,
     EvnexChargePointDetail as EvnexChargePointDetailV3,
 )
 
@@ -133,7 +132,7 @@ class EvnexChargerAvailabilitySwitch(EvnexChargePointConnectorEntity, SwitchEnti
 
     @property
     def is_on(self):
-        brief: EvnexChargePointConnector = self.connector_brief
+        brief = self.connector_brief
         return brief is not None and brief.ocppStatus == "AVAILABLE"
 
     async def async_turn_on(self, **kwargs: Any) -> None:

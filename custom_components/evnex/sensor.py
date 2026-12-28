@@ -3,7 +3,10 @@
 import datetime
 import logging
 
-from evnex.schema.v3.charge_points import EvnexChargePointSession
+from evnex.schema.v3.charge_points import (
+    EvnexChargePointSession,
+    EvnexChargePointSessionAttributes,
+)
 
 from homeassistant.const import UnitOfElectricCurrent, UnitOfTemperature
 
@@ -154,14 +157,14 @@ class EvnexChargerNetworkStatusSensor(EvnexChargerEntity, SensorEntity):
         return None
 
 
-class EvnexChargerSessionEnergy(EvnexChargerEntity, SensorEntity):
-    entity_description = SensorEntityDescription(
-        key="session_energy",
-        device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.TOTAL_INCREASING,
-        native_unit_of_measurement=UnitOfEnergy.WATT_HOUR,
-        suggested_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-    )
+class EvnexChargerSessionTotalSensor(EvnexChargerEntity, SensorEntity):
+    """Total for the latest charging session, held until the next one starts.
+
+    Each session counts up from zero, but a new session can already be larger
+    than the last one by the time it is first polled, so its value alone doesn't
+    show that a new cycle began. last_reset carries the session's start time so
+    that long-term statistics add up every session.
+    """
 
     def __init__(
         self,
@@ -169,7 +172,7 @@ class EvnexChargerSessionEnergy(EvnexChargerEntity, SensorEntity):
         charger_id: str,
         org_id: str,
     ) -> None:
-        """Initialize the current sensor."""
+        """Initialize the session total sensor."""
         super().__init__(
             coordinator=coordinator,
             charger_id=charger_id,
@@ -177,54 +180,62 @@ class EvnexChargerSessionEnergy(EvnexChargerEntity, SensorEntity):
             key=self.entity_description.key,
         )
 
+    def _session_total(self, attrs: EvnexChargePointSessionAttributes) -> float | None:
+        """Return this sensor's total for a session."""
+        raise NotImplementedError
+
     @property
-    def native_value(self):
-        sessions = self.coordinator.data.charge_point_sessions.get(self.charger_id)
-        if sessions and len(sessions) > 0:
-            latest_session: EvnexChargePointSession = sessions[0]
-            if (
-                latest_session.attributes and latest_session.attributes.endDate is None
-            ):  # Active session
-                if latest_session.attributes.totalPowerUsage is not None:
-                    return latest_session.attributes.totalPowerUsage
-        return 0.0
+    def native_value(self) -> float | None:
+        """Return the latest session's total."""
+        if self.charger_id not in self.coordinator.data.charge_point_sessions:
+            return None
+        if not self.charge_point_sessions:
+            # A known zero, unlike None, lets statistics count the whole of a
+            # new charger's first session.
+            return 0.0
+        if self.last_reset is None:
+            # Without a start time, statistics would treat this session as a
+            # continuation of the previous one.
+            return None
+        attrs = self.charge_point_sessions[0].attributes
+        total = self._session_total(attrs)
+        if total is None and attrs.endDate is None:
+            return 0.0
+        return total
+
+    @property
+    def last_reset(self) -> datetime.datetime | None:
+        """Return when the latest session started."""
+        if not self.charge_point_sessions:
+            return None
+        start_date = self.charge_point_sessions[0].attributes.startDate
+        if start_date is not None and start_date.tzinfo is None:
+            start_date = start_date.replace(tzinfo=datetime.timezone.utc)
+        return start_date
 
 
-class EvnexChargerSessionCost(EvnexChargerEntity, SensorEntity):
+class EvnexChargerSessionEnergy(EvnexChargerSessionTotalSensor):
+    entity_description = SensorEntityDescription(
+        key="session_energy",
+        device_class=SensorDeviceClass.ENERGY,
+        state_class=SensorStateClass.TOTAL,
+        native_unit_of_measurement=UnitOfEnergy.WATT_HOUR,
+        suggested_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+    )
+
+    def _session_total(self, attrs: EvnexChargePointSessionAttributes) -> float | None:
+        return attrs.totalPowerUsage
+
+
+class EvnexChargerSessionCost(EvnexChargerSessionTotalSensor):
     entity_description = SensorEntityDescription(
         key="session_cost",
         state_class=SensorStateClass.TOTAL,
         device_class=SensorDeviceClass.MONETARY,
     )
 
-    def __init__(
-        self,
-        coordinator: EvnexCoordinator,
-        charger_id: str,
-        org_id: str,
-    ) -> None:
-        """Initialize the current sensor."""
-        super().__init__(
-            coordinator=coordinator,
-            charger_id=charger_id,
-            org_id=org_id,
-            key=self.entity_description.key,
-        )
-
-    @property
-    def native_value(self):
-        sessions = self.coordinator.data.charge_point_sessions.get(self.charger_id)
-        if sessions and len(sessions) > 0:
-            latest_session: EvnexChargePointSession = sessions[0]
-            if (
-                latest_session.attributes and latest_session.attributes.endDate is None
-            ):  # Active session
-                if (
-                    latest_session.attributes.totalCost
-                    and latest_session.attributes.totalCost.amount is not None
-                ):
-                    return latest_session.attributes.totalCost.amount
-        return 0.0
+    def _session_total(self, attrs: EvnexChargePointSessionAttributes) -> float | None:
+        return attrs.totalCost.amount if attrs.totalCost else None
 
 
 class EvnexChargerSessionTime(EvnexChargerEntity, SensorEntity):
@@ -320,9 +331,6 @@ class EvnexChargerSessionHistorySensor(EvnexChargerEntity, SensorEntity):
 
     def _get_formatted_sessions(self) -> list[dict]:
         """Helper to get and format recent sessions."""
-        # self.charge_point_sessions is already available from EvnexChargerEntity,
-        # populated with List[EvnexChargePointSession]
-
         if not self.charge_point_sessions:
             return []
 
@@ -390,9 +398,6 @@ class EvnexChargePortConnectorStatusSensor(
 
     @property
     def native_value(self):
-        self.connector_brief = self.coordinator.data.connector_brief.get(
-            (self.charger_id, self.connector_id)
-        )
         if self.connector_brief:
             return str.lower(self.connector_brief.ocppStatus)
         return None
@@ -428,9 +433,6 @@ class EvnexChargePortConnectorVoltageSensor(
 
     @property
     def native_value(self):
-        self.connector_brief = self.coordinator.data.connector_brief.get(
-            (self.charger_id, self.connector_id)
-        )
         if self.connector_brief and self.connector_brief.meter:
             return getattr(
                 self.connector_brief.meter, f"voltage{str.capitalize(self.line)}N"
@@ -468,9 +470,6 @@ class EvnexChargePortConnectorCurrentSensor(
 
     @property
     def native_value(self):
-        self.connector_brief = self.coordinator.data.connector_brief.get(
-            (self.charger_id, self.connector_id)
-        )
         if not self.connector_brief or not self.connector_brief.meter:
             return None
         # Meter readings linger after a disconnect; only report current draw
@@ -510,9 +509,6 @@ class EvnexChargePortConnectorPowerSensor(
 
     @property
     def native_value(self):
-        self.connector_brief = self.coordinator.data.connector_brief.get(
-            (self.charger_id, self.connector_id)
-        )
         if (
             not self.connector_brief
             or not self.connector_brief.meter
@@ -596,9 +592,6 @@ class EvnexChargePortConnectorSupplyPowerSensor(
 
     @property
     def native_value(self):
-        self.connector_brief = self.coordinator.data.connector_brief.get(
-            (self.charger_id, self.connector_id)
-        )
         if (
             not self.connector_brief
             or not self.connector_brief.meter
@@ -636,9 +629,6 @@ class EvnexChargePortConnectorFrequencySensor(
 
     @property
     def native_value(self):
-        self.connector_brief = self.coordinator.data.connector_brief.get(
-            (self.charger_id, self.connector_id)
-        )
         if self.connector_brief and self.connector_brief.meter:
             return self.connector_brief.meter.frequency
         return None
@@ -672,9 +662,6 @@ class EvnexChargePortConnectorTemperatureSensor(
 
     @property
     def native_value(self):
-        self.connector_brief = self.coordinator.data.connector_brief.get(
-            (self.charger_id, self.connector_id)
-        )
         if (
             self.connector_brief
             and self.connector_brief.meter
