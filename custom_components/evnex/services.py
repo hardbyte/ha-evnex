@@ -8,6 +8,7 @@ from typing import Any
 
 import voluptuous as vol
 from evnex.schema.charge_points import EvnexChargePointLoadSchedule
+from pydantic import ValidationError
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import ATTR_DEVICE_ID
@@ -24,6 +25,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, SIGNAL_LOAD_PROFILE_UPDATED
+from .models import describe_validation_error
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -142,6 +144,8 @@ async def _async_set_load_profile(call: ServiceCall) -> ServiceResponse:
             duration=SECONDS_PER_DAY,  # a daily profile: the number entity models no other
             units="A",
         )
+    except ValidationError as err:
+        raise HomeAssistantError(describe_validation_error(err)) from None
     except Exception as err:  # httpx and Evnex errors alike: report, don't crash
         raise HomeAssistantError(
             f"Evnex did not accept the load profile: {err}"
@@ -150,6 +154,8 @@ async def _async_set_load_profile(call: ServiceCall) -> ServiceResponse:
         raise HomeAssistantError(f"Unexpected reply from Evnex: {resp!r}")
 
     zone = _charger_zone(entry, charger_id) or resp.timezone
+    # Load the zone off the event loop; the number entities then read it from cache
+    await dt_util.async_get_time_zone(zone)
     async_dispatcher_send(
         hass, SIGNAL_LOAD_PROFILE_UPDATED.format(charger_id), resp, zone
     )

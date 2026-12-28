@@ -163,12 +163,13 @@ class EvnexCoordinator(DataUpdateCoordinator[EvnexCoordinatorData]):
                 )
         except EvnexAuthError:
             raise
-        except Exception as err:  # pylint: disable=broad-except
+        except ValidationError as err:
             _LOGGER.warning(
-                "Could not get a live meter reading for charge point %s: %r",
-                charge_point_id,
-                err,
+                "Could not get a live meter reading: %s", describe_validation_error(err)
             )
+            return
+        except Exception as err:  # pylint: disable=broad-except
+            _LOGGER.warning("Could not get a live meter reading: %r", err)
             return
         data.energy_meter_reading[charge_point_id] = response.data
 

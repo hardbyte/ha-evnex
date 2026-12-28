@@ -29,7 +29,11 @@ Each charger device exposes:
 ### `evnex.set_load_profile`
 
 Sets a daily current profile on the charger: a list of periods, each with a start time and a current limit in amps. The
-charger keeps to the profile by itself, so a planned stop still happens if it loses its connection to the cloud.
+charger stores the profile, so a planned stop should still happen if it loses its connection to the cloud.
+
+> [!IMPORTANT]
+> Evnex accepts these profiles, but nobody has yet confirmed that a charger follows one at the expected times. Check the
+> timing on your own charger before relying on it. "Charge now" overrides a 0 A limit.
 
 ```yaml
 action: evnex.set_load_profile
@@ -45,7 +49,7 @@ data:
 ```
 
 - `start` is seconds after midnight, or `"HH:MM"` / `"HH:MM:SS"`. The first period must start at 0, and starts must
-  increase.
+  increase. Keep the quotes around times: YAML reads an unquoted `14:10` as the number 850, which is 00:14:10.
 - `limit` must be between 0 and the charger's maximum current.
 - The profile repeats daily. Setting the maximum current number directly replaces it with a flat limit.
 - The times are in the charger's own time zone, the `timeZone` Evnex reports for the charge point. The reply to the

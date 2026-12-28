@@ -6,8 +6,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from evnex.errors import ReauthenticationRequiredError
+from evnex.schema.charge_points import EvnexChargePointEnergyMeterReading
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from pydantic import ValidationError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.evnex import coordinator as coordinator_module
@@ -147,6 +149,18 @@ async def test_failed_live_reading(hass, entry, client, age, expected) -> None:
     await _refresh(hass, entry)
     assert entry.runtime_data.coordinator.last_update_success
     assert _state(hass, "sensor", f"{CP}_1_connector_supply_power") == expected
+
+
+async def test_unexpected_live_reading_is_not_quoted_in_logs(
+    hass, entry, client, caplog
+) -> None:
+    with pytest.raises(ValidationError) as validation:
+        EvnexChargePointEnergyMeterReading.model_validate({"timestamp": "secret"})
+    client.get_charge_point_energy_meter_reading.side_effect = validation.value
+    await _refresh(hass, entry)
+    assert entry.runtime_data.coordinator.last_update_success
+    assert "supplyActivePower: Field required" in caplog.text
+    assert "secret" not in caplog.text
 
 
 async def test_auth_failure_during_live_reading_starts_reauth(

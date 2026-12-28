@@ -168,7 +168,7 @@
     "services": {
         "set_load_profile": {
             "name": "Set load profile",
-            "description": "Sets the charger's maximum current by time of day, repeating daily. The charger keeps the profile and follows it on its own clock, so a timed stop still happens if it loses its connection.",
+            "description": "Sets the charger's maximum current by time of day, repeating daily. The charger stores the profile and is expected to follow it without a connection. Check the timing on your own charger before relying on it.",
             "fields": {
                 "device_id": {
                     "name": "Charger",

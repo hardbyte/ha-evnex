@@ -210,6 +210,9 @@ class EvnexNumber(EvnexChargePointConnectorEntity, RestoreNumber, NumberEntity):
             except (KeyError, TypeError, ValueError):
                 self._profile = None
             else:
+                if self._profile_tz:
+                    # Load the zone off the event loop, for the cached lookup below
+                    await dt_util.async_get_time_zone(self._profile_tz)
                 self._apply_profile(write=False)
 
     @property
