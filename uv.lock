@@ -1679,7 +1679,7 @@ wheels = [
 
 [[package]]
 name = "evnex"
-version = "0.7.1"
+version = "0.7.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "boto3" },
@@ -1694,9 +1694,9 @@ dependencies = [
     { name = "qrcode" },
     { name = "tenacity" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/95/e2/984792dfa86e460423a091dba63c1a92a18c9479d4e29cd48f4c90292f33/evnex-0.7.1.tar.gz", hash = "sha256:192609c715a12b7f9f249749addb463db92976775a1309b53906f8576e4b6b34", size = 117279, upload-time = "2026-09-16T05:38:18.254Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/1d/84/1e6a73a43fa84550f65604e9c8644eecda8602a472b8bd8d74d72a5364b6/evnex-0.7.2.tar.gz", hash = "sha256:fcaa73d2b00e52ea05d9ace9e8aca7ef5f889732e538c89d400dec810bf4c637", size = 122398, upload-time = "2026-12-28T06:53:59.116Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/56/65/cc9aaca5a4a77f2226bf61cba04bd3e5191616bb462748d0fa936c4b1868/evnex-0.7.1-py3-none-any.whl", hash = "sha256:ab9966a1943889c399fdca57e1f62ffa258f481cc1c1ebf295bf4c78bef262a1", size = 42404, upload-time = "2026-09-16T05:38:16.874Z" },
+    { url = "https://files.pythonhosted.org/packages/00/e4/be98f3681330fcaa378986f497a28c0be742e6ab8f06f46aecfeb47c787b/evnex-0.7.2-py3-none-any.whl", hash = "sha256:e7d6e3f09d2af3dec0b37c588fb8e7fcfd20a1a4cb5a14dc7815382f1913617d", size = 45050, upload-time = "2026-12-28T06:53:58.048Z" },
 ]
 
 [[package]]
@@ -1726,7 +1726,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "evnex", specifier = ">=0.7.0" },
+    { name = "evnex", specifier = ">=0.7.2" },
     { name = "homeassistant", specifier = ">=2025.1.0" },
 ]
 
