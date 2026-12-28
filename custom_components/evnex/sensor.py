@@ -37,6 +37,9 @@ from .entity import (
 
 _LOGGER = logging.getLogger(__name__)
 
+# Oldest stored meter reading to report as the current grid power
+MAX_STORED_METER_AGE = datetime.timedelta(minutes=10)
+
 MAX_SESSIONS_IN_ATTRIBUTES = 10  # Configurable: Number of recent sessions to store
 
 
@@ -157,6 +160,28 @@ class EvnexChargerNetworkStatusSensor(EvnexChargerEntity, SensorEntity):
         return None
 
 
+def _session_cost(
+    attrs: EvnexChargePointSessionAttributes,
+) -> tuple[float | None, str | None]:
+    """Return a session's cost and currency as shown in the Evnex app.
+
+    The legacy totalCost prices only the grid energy at a single flat rate,
+    so it is far off for solar or time-of-use charging. Newer evnex releases
+    parse cost, which covers every tariff (solar at the export rate); fall
+    back to totalCost for older sessions and older evnex releases.
+    """
+    cost = getattr(attrs, "cost", None)
+    if cost is not None and cost.total is not None:
+        config = getattr(attrs, "chargingConfiguration", None)
+        currency = config.currency if config is not None else None
+        if currency is None and attrs.totalCost is not None:
+            currency = attrs.totalCost.currency
+        return cost.total, currency
+    if attrs.totalCost is not None and attrs.totalCost.amount is not None:
+        return attrs.totalCost.amount, attrs.totalCost.currency
+    return None, None
+
+
 class EvnexChargerSessionTotalSensor(EvnexChargerEntity, SensorEntity):
     """Total for the latest charging session, held until the next one starts.
 
@@ -235,7 +260,7 @@ class EvnexChargerSessionCost(EvnexChargerSessionTotalSensor):
     )
 
     def _session_total(self, attrs: EvnexChargePointSessionAttributes) -> float | None:
-        return attrs.totalCost.amount if attrs.totalCost else None
+        return _session_cost(attrs)[0]
 
 
 class EvnexChargerSessionTime(EvnexChargerEntity, SensorEntity):
@@ -369,9 +394,7 @@ class EvnexChargerSessionHistorySensor(EvnexChargerEntity, SensorEntity):
                 now = datetime.datetime.now(datetime.timezone.utc)
                 session_entry["duration_seconds"] = (now - start).total_seconds()
 
-            if attrs.totalCost:
-                session_entry["cost"] = attrs.totalCost.amount
-                session_entry["currency"] = attrs.totalCost.currency
+            session_entry["cost"], session_entry["currency"] = _session_cost(attrs)
 
             # You can add more fields if needed, e.g., attrs.reason for session end
 
@@ -591,14 +614,27 @@ class EvnexChargePortConnectorSupplyPowerSensor(
         )
 
     @property
-    def native_value(self):
+    def native_value(self) -> float | None:
+        """Return the live grid draw, or a recent stored reading, in kW."""
+        if live := self.coordinator.data.energy_meter_reading.get(self.charger_id):
+            return live.supplyActivePower / 1000
+
+        connector = self.connector_brief
         if (
-            not self.connector_brief
-            or not self.connector_brief.meter
-            or self.connector_brief.meter.supplyActivePower is None
+            not connector
+            or not connector.meter
+            or connector.meter.supplyActivePower is None
         ):
             return None
-        return self.connector_brief.meter.supplyActivePower / 1000
+        # The stored reading stops updating when the vehicle is unplugged;
+        # report unknown rather than presenting an old value as current.
+        updated = connector.meter.updatedDate
+        if updated.tzinfo is None:
+            updated = updated.replace(tzinfo=datetime.timezone.utc)
+        age = datetime.datetime.now(datetime.timezone.utc) - updated
+        if age > MAX_STORED_METER_AGE:
+            return None
+        return connector.meter.supplyActivePower / 1000
 
 
 class EvnexChargePortConnectorFrequencySensor(

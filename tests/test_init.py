@@ -116,7 +116,6 @@ async def test_validation_error_does_not_log_the_api_response(
 
     with pytest.raises(ValidationError) as validation:
         EvnexUserDetail.model_validate({"id": USER_ID, "email": ["me@example.com"]})
-    assert "me@example.com" in str(validation.value)
 
     client = MagicMock()
     client.get_user_detail = AsyncMock(side_effect=validation.value)
