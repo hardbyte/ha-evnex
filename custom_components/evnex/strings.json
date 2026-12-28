@@ -176,7 +176,7 @@
         },
         "periods": {
           "name": "Periods",
-          "description": "A list of {start, limit}. start is seconds after midnight or a time like \"15:40\", in the charger's time zone; limit is in amps (0 pauses charging). The first period must start at 0, and starts must increase."
+          "description": "A list of periods, each with a start and a limit. start is seconds after midnight or a time like \"15:40\", in the charger's time zone; limit is in amps (0 pauses charging). The first period must start at 0, and starts must increase."
         }
       }
     }
