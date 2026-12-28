@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from datetime import timedelta
@@ -20,11 +21,13 @@ from homeassistant.helpers.update_coordinator import (
     UpdateFailed,
 )
 from httpx import HTTPStatusError, ReadTimeout
+from pydantic import ValidationError
 
 from .const import DOMAIN
-from .models import EvnexCoordinatorData
+from .models import EvnexCoordinatorData, describe_validation_error
 
 SCAN_INTERVAL = timedelta(minutes=5)
+LIVE_METER_TIMEOUT = 20  # seconds, including the library's own retries
 
 _LOGGER: logging.Logger = logging.getLogger(__package__)
 
@@ -131,6 +134,16 @@ class EvnexCoordinator(DataUpdateCoordinator[EvnexCoordinatorData]):
                                 if previous is not None
                                 else "continuing without it",
                             )
+
+                        # The meter embedded in the charge point detail is only
+                        # refreshed while a vehicle is plugged in (issue #105),
+                        # so ask chargers with a power sensor for a live reading.
+                        if any(
+                            connector.meter is not None
+                            and connector.meter.supplyActivePower is not None
+                            for connector in charge_point_detail.connectors
+                        ):
+                            await self._async_update_live_meter(data, charge_point.id)
                     else:
                         _LOGGER.debug(
                             "Not getting charge point override as charge point is not ONLINE"
@@ -143,11 +156,34 @@ class EvnexCoordinator(DataUpdateCoordinator[EvnexCoordinatorData]):
             return data
         except EvnexAuthError as err:
             raise ConfigEntryAuthFailed("Evnex session is no longer valid") from err
+        except ValidationError as err:
+            raise UpdateFailed(describe_validation_error(err)) from None
         except Exception as err:
             _LOGGER.exception(
                 f"Unhandled exception while updating evnex info {err=} {type(err)}"
             )
             raise UpdateFailed from err
+
+    async def _async_update_live_meter(
+        self, data: EvnexCoordinatorData, charge_point_id: str
+    ) -> None:
+        """Request a live meter reading without failing the whole update."""
+        try:
+            async with asyncio.timeout(LIVE_METER_TIMEOUT):
+                response = await self.client.get_charge_point_energy_meter_reading(
+                    charge_point_id=charge_point_id
+                )
+        except EvnexAuthError:
+            raise
+        except ValidationError as err:
+            _LOGGER.warning(
+                "Could not get a live meter reading: %s", describe_validation_error(err)
+            )
+            return
+        except Exception as err:  # pylint: disable=broad-except
+            _LOGGER.warning("Could not get a live meter reading: %r", err)
+            return
+        data.energy_meter_reading[charge_point_id] = response.data
 
 
 @dataclass

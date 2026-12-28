@@ -11,7 +11,7 @@ Each charger exposes:
 - Network and charger status
 - Per-connector status
 - Metered power, voltage, frequency, and grid power
-- Current session energy, cost, and timing
+- Energy, cost, and timing for the current or most recent session
 - A **Charge now** switch, per-connector availability switches, a maximum-current
   slider, and a **Stop charging session** button
 
