@@ -12,7 +12,9 @@ from evnex.auth import EvnexAuth, TokenSet
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.const import CONF_PASSWORD, Platform
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.typing import ConfigType
 from homeassistant.helpers.httpx_client import get_async_client
 
 from .const import (
@@ -26,8 +28,17 @@ from .const import (
     VERSION,
 )
 from .coordinator import EvnexCoordinator, EvnexConfigEntry, EvnexRuntimeData
+from .services import async_setup_services
 
 _LOGGER: logging.Logger = logging.getLogger(__package__)
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the integration's actions."""
+    async_setup_services(hass)
+    return True
 
 
 def _read_tokens_from_file(hass: HomeAssistant, entry: EvnexConfigEntry) -> dict | None:
